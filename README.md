@@ -12,7 +12,7 @@ pip install pymupdf
 
 ## Website
 
-Live at https://dszae.github.io/SlideUnstack/
+Live at https://dszae.is-a.dev/SlideUnstack/
 
 It's one page, [index.html](index.html). It loads Python into the browser (Pyodide) and runs the same `slideunstack.py` as the command line, so PDFs never get uploaded anywhere. The first load takes a few seconds while the converter downloads.
 
