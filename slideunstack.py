@@ -65,31 +65,52 @@ def watermark_marks(page, cache):
                 stamped.add(key)
     centres = [fitz.Point((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
                for text, boxes, odd, _ in lines if not odd for b in boxes]
+    # Text turned into outlines (Microsoft Print to PDF does this to WordArt-style watermarks):
+    # a filled shape made of many curves, light grey or see-through
+    for dr in page.get_drawings():
+        fill, r = dr.get("fill"), dr["rect"]
+        if fill and len(dr["items"]) >= 60:
+            pale = 0.6 <= min(fill) and max(fill) <= 0.95 and max(fill) - min(fill) <= 0.03  # true grey, not white
+            if pale or (dr.get("fill_opacity") or 1) < 0.9:
+                key = ("path", len(dr["items"]), round(r.width), round(r.height))
+                marks.setdefault(key, []).append(r)
+                stamped.add(key)
     area = page.rect.width * page.rect.height
     for im in page.get_image_info(xrefs=True, hashes=True):
         r = fitz.Rect(im["bbox"])
         if im["xref"] and r.get_area() < 0.25 * area:  # big images are scans/slides
             key = ("image", im["digest"])  # by content: some exporters store a copy per page
-            marks.setdefault(key, []).append(im["xref"])
+            marks.setdefault(key, []).append(r)
             # a faded logo lying on top of slide text
             if sum(r.contains(c) for c in centres) >= 5 and faint_image(page.parent, im["xref"], cache):
                 stamped.add(key)
     return marks, stamped
 
 
+def _spot(inst):
+    """Where a mark instance sits on the page, to within 4 points."""
+    x, y = (inst[0][0], inst[0][1]) if isinstance(inst, list) else (inst.x0, inst.y0)
+    return round(x / 4), round(y / 4)
+
+
 def detect_watermarks(doc, layout, before=None):
     """Marks that repeat on most pages and either
-    - show up fewer times per page than there are slides (a footer or logo on each slide shows up
-      2 or 4 times a 2-up/4-up page; a "Downloaded from ..." line once), or
+    - show up once per page, in the same spot, on pages holding 2+ slides (a "Downloaded from..."
+      line or print date; a footer or logo on each slide shows up 2-4 times a page), or
     - look stamped on: tilted or see-through text, or a faded logo over the slide text.
       These are watermarks even when the lecturer put one on every slide.
     Slides per page come from the marks themselves: whatever repeats most on a page is per-slide."""
     if len(doc) < 2:
         return set()
     counts, stamped_on, cache = [], {}, {}  # cache: xref -> faint?, for this document only
+    spots = {}  # key -> {position: pages it's at}
     for page in doc:
         marks, stamped = watermark_marks(page, cache)
         counts.append({k: len(v) for k, v in marks.items()})
+        for k, inst in marks.items():
+            for pos in {_spot(i) for i in inst}:
+                spots.setdefault(k, {})
+                spots[k][pos] = spots[k].get(pos, 0) + 1
         for k in stamped:
             stamped_on[k] = stamped_on.get(k, 0) + 1
     pages_with = {}
@@ -109,8 +130,11 @@ def detect_watermarks(doc, layout, before=None):
         # boxes, so snap to the layouts that exist: 1, 2 or 4.
         boxes = median([len(b) for b in before] if before else [len(find_slides(p, "auto")) for p in doc])
         slides = max(by_text, 1 if boxes <= 1 else 2 if boxes <= 3 else 4)
+    # A "Downloaded from..." line or a print date sits in the same spot on every page. A section
+    # title repeated over several slides lands in different slide positions, so it's kept.
+    same_spot = lambda k: max(spots[k].values()) >= 0.8 * pages_with[k]
     return {k for k in frequent
-            if median([c[k] for c in counts if k in c]) < slides
+            if median([c[k] for c in counts if k in c]) == 1 < slides and same_spot(k)
             or stamped_on.get(k, 0) * 2 >= pages_with[k]}
 
 
@@ -118,14 +142,24 @@ def remove_watermarks(doc, keys, texts):
     """Delete the detected marks plus any exact texts given. Returns how many instances went."""
     removed = 0
     digests = {k[1] for k in keys if k[0] == "image"}
+    # Print to PDF flattens a see-through logo onto whatever is behind it, so on a coloured slide
+    # the same logo becomes a different image. Same pixel size and same size on the page = same logo.
+    sig = lambda im: (im["width"], im["height"], round(fitz.Rect(im["bbox"]).width), round(fitz.Rect(im["bbox"]).height))
+    infos = [page.get_image_info(xrefs=True, hashes=True) for page in doc]
+    sigs = {sig(im) for info in infos for im in info if im["digest"] in digests}
     gone = set()
-    for page in doc:
-        for im in page.get_image_info(xrefs=True, hashes=True):
-            if im["digest"] in digests and im["xref"] not in gone:
+    for page, info in zip(doc, infos):
+        for im in info:
+            if (im["digest"] in digests or sig(im) in sigs) and im["xref"] and im["xref"] not in gone:
                 page.delete_image(im["xref"])  # blanks that image object everywhere it's used
                 gone.add(im["xref"])
                 removed += 1
+    shapes = {k for k in keys if k[0] == "path"}
     for page in doc:
+        if shapes:
+            rects = [r for k, inst in watermark_marks(page, {})[0].items() if k in shapes for r in inst]
+            if rects and drop_shapes(page, rects):
+                removed += len(rects)
         for annot in list(page.annots() or []):
             if annot.type[0] == fitz.PDF_ANNOT_WATERMARK:
                 page.delete_annot(annot)
@@ -148,11 +182,12 @@ def remove_watermarks(doc, keys, texts):
     return removed
 
 
-def _filter_page(page, decide):
+def _filter_page(page, decide, cull=None):
     """Run MuPDF's per-glyph content filter over the page and its nested forms.
     decide(stream_no, glyph_no, point) -> True deletes the glyph. point is in the stream's own
     space (forms report positions relative to themselves). Returns [[points] per stream].
-    decide=None is a dry run that changes nothing."""
+    decide=None is a dry run that changes nothing. cull(bbox, kind) -> True drops a shape/image;
+    bbox is in PDF space for the page's own content."""
     from pymupdf import mupdf
     streams, keep = [], []
 
@@ -161,6 +196,11 @@ def _filter_page(page, decide):
             def __init__(self):
                 super().__init__()
                 self.use_virtual_text_filter()
+                if cull:
+                    self.use_virtual_culler()
+
+            def culler(self, ctx, bbox, kind, *rest):
+                return int(bool(cull(mupdf.FzRect(bbox), kind)))
 
             def text_filter(self, ctx, ucsbuf, ucslen, trm, ctm, bbox, *rest):
                 t, c = mupdf.FzMatrix(trm), mupdf.FzMatrix(ctm)
@@ -184,12 +224,75 @@ def _filter_page(page, decide):
 
     filt = mupdf.PdfFilterOptions()
     filt.recurse = 1
-    filt.no_update = int(decide is None)
+    filt.no_update = int(decide is None and cull is None)
     factory = Factory()
     filt.add_factory(factory.internal())
     pdf_page = fitz._as_pdf_page(page)
     mupdf.pdf_filter_page_contents(pdf_page.doc(), pdf_page, filt)
     return streams
+
+
+def _pieces(drawing):
+    """How many subpaths a get_drawings() path has: MuPDF's culler is called once per subpath."""
+    n, last = 0, None
+    for it in drawing["items"]:
+        if it[0] in ("re", "qu"):
+            n, last = n + 1, None
+            continue
+        if last is None or abs(it[1].x - last.x) + abs(it[1].y - last.y) > 0.01:
+            n += 1
+        last = it[-1]
+    return n
+
+
+def _union(rects):
+    u = fitz.Rect(rects[0])
+    for r in rects[1:]:
+        u |= r
+    return u
+
+
+def drop_shapes(page, rects):
+    """Delete the filled shapes whose bounding box is one of these page rects.
+    The culler sees subpaths, not whole shapes, so subpath calls are grouped back into the shapes
+    get_drawings() lists (same order), checking each group covers its shape's box. If any group
+    doesn't line up, nothing is deleted and False is returned."""
+    try:
+        from pymupdf import mupdf
+        fill_kinds = (mupdf.FZ_CULL_PATH_FILL, mupdf.FZ_CULL_PATH_FILL_STROKE)
+        to_pdf = ~page.transformation_matrix
+        shapes = [d for d in page.get_drawings() if "f" in d["type"]]
+        calls = []
+        _filter_page(page, None, lambda b, k: k in fill_kinds and calls.append(fitz.Rect(b.x0, b.y0, b.x1, b.y1)))
+        near = lambda a, b, tol: max(abs(x - y) for x, y in zip(a, b)) <= tol
+        doomed, i = set(), 0
+        for d in shapes:
+            box, n = d["rect"] * to_pdf, _pieces(d)
+            # the subpath count can be off by one (degenerate pieces), and MuPDF sometimes reports
+            # a fill get_drawings() leaves out: skip up to 2 such calls (they're never deleted)
+            found = next(((skip, m) for skip in (0, 1, 2) for m in (n, n + 1, n - 1)
+                          if m > 0 and i + skip + m <= len(calls)
+                          and near(_union(calls[i + skip:i + skip + m]), box, 1.5)), None)
+            if not found:
+                return False
+            skip, m = found
+            i += skip
+            if any(near(d["rect"], r, 0.5) for r in rects):
+                doomed.update(range(i, i + m))
+            i += m
+        if len(calls) - i > 2:
+            return False
+        seen = [0]
+
+        def cull(b, kind):
+            if kind not in fill_kinds:
+                return False
+            seen[0] += 1
+            return seen[0] - 1 in doomed
+        _filter_page(page, lambda *a: False, cull)
+        return True
+    except Exception:
+        return False
 
 
 def _affine(src, dst):
@@ -313,11 +416,7 @@ def find_slides(page, layout):
         return (x0 + xs[0], y0 + ys[0], x0 + xs[-1] + 1, y0 + ys[-1] + 1)
 
     boxes = []
-    if layout == "auto" and w > h:
-        # shortcut: a landscape page in auto mode is taken as one slide, untrimmed (most are);
-        # side-by-side 2-up sheets need layout "2"
-        return [page.rect]
-    elif layout == "auto":
+    if layout == "auto":
         # slides are separated by blank gutters; tiny runs are page numbers/headers
         for y0, y1 in ink_runs(rows(0, w, 0, h), max(2, h // 40), h // 16):
             for x0, x1 in ink_runs(cols(0, w, y0, y1), max(2, w // 40), w // 5):
@@ -328,6 +427,18 @@ def find_slides(page, layout):
         for r in range(nr):
             for c in range(nc):
                 boxes.append(trim(c * w // nc, r * h // nr, (c + 1) * w // nc, (r + 1) * h // nr))
+
+    if layout == "auto" and w > h:
+        # Landscape: either a handout (e.g. Print to PDF puts 4 slides on a landscape sheet) or one
+        # slide. Only believe the gaps if they give a tidy grid of slide-shaped boxes of similar size;
+        # otherwise a single slide with gaps in its content would get cut up.
+        good = [b for b in boxes if b]
+        areas = sorted((b[2] - b[0]) * (b[3] - b[1]) for b in good)
+        tidy = len(good) >= 2 and all(
+            0.6 < a / areas[len(areas) // 2] < 1.67 and 1.1 < (b[2] - b[0]) / (b[3] - b[1]) < 2.1
+            for a, b in zip([(b[2] - b[0]) * (b[3] - b[1]) for b in good], good))
+        if not tidy:
+            return [page.rect]
 
     pad = 1  # one low-res pixel, so thin slide borders aren't clipped
     return [fitz.Rect((x0 - pad) * scale, (y0 - pad) * scale, (x1 + pad) * scale, (y1 + pad) * scale)
@@ -368,7 +479,8 @@ def convert(src_path, out_path, layout="auto", by="row", remove_text=(), auto=Tr
     before = [find_slides(page, layout) for page in src]  # with watermarks still on
     keys = detect_watermarks(src, layout, before) if auto else set()
     removed = remove_watermarks(src, keys, remove_text)
-    names = sorted(k[1] for k in keys if k[0] == "text") + ["(image)"] * sum(k[0] == "image" for k in keys)
+    names = (sorted(k[1] for k in keys if k[0] == "text") + ["(image)"] * sum(k[0] == "image" for k in keys)
+             + ["(outlined text)"] * any(k[0] == "path" for k in keys))
     src = fitz.open("pdf", src.tobytes())  # show_pdf_page can't read from an edited, unsaved doc
     out = fitz.open()
     for page in src:

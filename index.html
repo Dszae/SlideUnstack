@@ -370,7 +370,7 @@ go.onclick = async () => {
     const [pages, slides, removed, names] = res;
     $("r-pages").textContent = pages; $("r-slides").textContent = slides; $("r-removed").textContent = removed;
     $("chips").replaceChildren(...names.map(n => Object.assign(document.createElement("span"),
-      { className: "chip", textContent: n === "(image)" ? "logo image" : n.replace(/#/g, "…") })));
+      { className: "chip", textContent: n === "(image)" ? "logo image" : n === "(outlined text)" ? "outlined stamp text" : n.replace(/#/g, "…") })));
     const pngs = py.runPython("thumbs('out.pdf')").toJs();
     $("thumbs").replaceChildren(...pngs.map((b, i) => {
       const fig = document.createElement("figure");

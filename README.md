@@ -26,8 +26,10 @@ python -m http.server 8000
 
 Something that shows up on most pages counts as a watermark if either:
 
-- it appears fewer times per page than there are slides. A "Downloaded from NotesHub" line appears once per page. A course footer like "CS101 Computer Networks" that sits on every slide appears 4 times on a 4-up page, so it's kept.
-- it looks stamped on: text that's tilted or see-through, or a faded, grey logo lying over the slide text. That catches a lecturer's name written diagonally across every slide with a faint college logo behind it, even though it's on every slide. Upright text, coloured logos and title banners stay.
+- it appears exactly once per page, in the same spot, on pages holding 2 or more slides. A "Downloaded from NotesHub" line or a print date does that. A course footer or college logo on every slide appears 2-4 times a page, and a section title repeated over a few slides lands in different spots, so both are kept.
+- it looks stamped on: text that's tilted or see-through, a faded grey logo lying over the slide text, or text that the PDF printer turned into grey outline shapes. That catches a lecturer's name written diagonally across every slide with a faint college logo behind it, even though it's on every slide. Upright text, coloured logos and title banners stay.
+
+Microsoft Print to PDF does two awkward things to watermarks, and both are handled. It turns WordArt-style stamp text into filled outline shapes (no text at all), and it flattens a see-through logo onto whatever is behind it, so on a blue title slide the logo becomes a different image. Outline shapes are removed one by one through MuPDF's content filter. A flattened logo is matched to the detected one by pixel size and size on the page.
 
 Images are compared by content, so a logo still counts as one mark when the PDF stores a separate copy per page. Numbers are ignored when comparing text, so "Page 3 - NotesHub" and "Page 4 - NotesHub" count as the same mark.
 
@@ -64,9 +66,10 @@ PDF watermark annotations are always removed.
 - With the automatic check off, a diagonal stamp across the slides can make auto layout cut wrongly. Give `--layout` in that case.
 - Hidden parts of neighbouring slides are still inside the file, just outside the visible page. They don't show when viewing or printing.
 - 3-per-page handouts (slides with note lines next to them) aren't handled; auto mode may treat the note lines as content.
-- In auto mode a landscape page is taken as one slide. For landscape sheets with 2 slides side by side, choose `--layout 2`.
 - Slides without a border on a white background are found by their content, so a slide that's mostly empty can come out cropped tighter than the original slide.
 - Rotated text that is part of a slide (a chart's axis label, say) would only be removed if it matched the watermark's text, but it's worth a quick look through the output.
+- A watermark that's part of a photo's pixels (a screenshot taken of a slide that already had the stamp) stays. That would need image editing.
+- In auto mode a landscape page is split only if the gaps give a tidy grid of slide-shaped boxes; otherwise it's taken as one slide.
 
 ## Test
 
