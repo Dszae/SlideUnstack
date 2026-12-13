@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlideUnstack</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 16px; color: #1d1d1f; }
+  h1 { margin-bottom: 4px; }
+  p.lead { margin-top: 0; color: #555; }
+  label { display: block; font-weight: 600; margin: 20px 0 6px; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  fieldset label { display: inline; font-weight: 400; margin-right: 16px; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; }
+  button, a.dl { margin-top: 24px; padding: 10px 20px; font: inherit; font-weight: 600; border: 0; border-radius: 6px;
+                 background: #c4302b; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+  button:disabled { background: #aaa; cursor: wait; }
+  #status { margin-top: 16px; }
+  .err { color: #c4302b; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+<h1>SlideUnstack</h1>
+<p class="lead">Upload a PDF with 2 or 4 slides on each page. You'll get back one slide per page.
+Your file never leaves your computer; everything runs in this browser tab.</p>
+
+<label for="file">PDF file</label>
+<input id="file" type="file" accept="application/pdf">
+
+<label>Slides per page</label>
+<fieldset>
+  <label><input type="radio" name="layout" value="auto" checked> auto</label>
+  <label><input type="radio" name="layout" value="2"> 2</label>
+  <label><input type="radio" name="layout" value="4"> 4</label>
+</fieldset>
+<small>Leave on auto. Pick 2 or 4 if a slide gets cut in half.</small>
+
+<label>Reading order</label>
+<fieldset>
+  <label><input type="radio" name="order" value="row" checked> Left to right, then down</label>
+  <label><input type="radio" name="order" value="col"> Top to bottom, then right</label>
+</fieldset>
+
+<label for="wm">Watermark text to remove (one per line, optional)</label>
+<textarea id="wm" rows="3" placeholder="Downloaded from NotesHub&#10;Scanned with CamScanner"></textarea>
+
+<button id="go" disabled>Loading converter…</button>
+<div id="status"></div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.3/full/pyodide.js"></script>
+<script>
+const go = document.getElementById("go"), status = document.getElementById("status");
+const say = (html, err) => { status.innerHTML = html; status.className = err ? "err" : ""; };
+
+// Load Python + PyMuPDF once, then the same slideunstack.py the command-line tool uses.
+const ready = (async () => {
+  const py = await loadPyodide();
+  await py.loadPackage("pymupdf");
+  py.FS.writeFile("slideunstack.py", await (await fetch("slideunstack.py")).text());
+  py.runPython("import sys; sys.path.insert(0, '.'); from slideunstack import convert");
+  go.disabled = false; go.textContent = "Convert";
+  return py;
+})().catch(e => say("Couldn't load the converter: " + e, true));
+
+go.onclick = async () => {
+  const file = document.getElementById("file").files[0];
+  if (!file) return say("Choose a PDF first.", true);
+  const py = await ready;
+  go.disabled = true; go.textContent = "Converting…"; say("");
+  try {
+    py.FS.writeFile("in.pdf", new Uint8Array(await file.arrayBuffer()));
+    py.globals.set("layout", document.querySelector("[name=layout]:checked").value);
+    py.globals.set("order", document.querySelector("[name=order]:checked").value);
+    py.globals.set("wm", document.getElementById("wm").value);
+    const [pages, slides, removed] = py.runPython(
+      "list(convert('in.pdf', 'out.pdf', layout, order, [w.strip() for w in wm.splitlines() if w.strip()]))").toJs();
+    const url = URL.createObjectURL(new Blob([py.FS.readFile("out.pdf")], { type: "application/pdf" }));
+    const name = file.name.replace(/\.pdf$/i, "") + "_unstacked.pdf";
+    let msg = `${pages} pages became ${slides} slides. Removed ${removed} watermark hits.`;
+    if (document.getElementById("wm").value.trim() && !removed)
+      msg += "<br>No watermark text was found. Check the spelling, or the watermark may be an image.";
+    say(`${msg}<br><a class="dl" href="${url}" download="${name}">Download PDF</a>`);
+  } catch (e) {
+    say("Couldn't convert this PDF: " + String(e).split("\n").filter(Boolean).pop(), true);
+  } finally {
+    go.disabled = false; go.textContent = "Convert";
+  }
+};
+</script>
+</body>
+</html>

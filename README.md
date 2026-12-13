@@ -12,14 +12,15 @@ pip install pymupdf
 
 ## Website
 
-```
-pip install -r requirements.txt
-streamlit run app.py
-```
+Live at https://dszae.github.io/SlideUnstack/
 
-It opens at http://localhost:8501. Upload the PDF, type the watermark text if there is one, click Convert, then Download.
+It's one page, [index.html](index.html). It loads Python into the browser (Pyodide) and runs the same `slideunstack.py` as the command line, so PDFs never get uploaded anywhere. The first load takes a few seconds while the converter downloads.
 
-To put it online for free, push this folder to a GitHub repo and deploy `app.py` on Streamlit Community Cloud (share.streamlit.io). It reads `requirements.txt` by itself.
+To try it locally, serve the folder and open http://localhost:8000:
+
+```
+python -m http.server 8000
+```
 
 ## Command line
 
