@@ -4,87 +4,395 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SlideUnstack</title>
+<meta name="description" content="Turn 2 or 4 slides per page PDFs back into one slide per page, and remove watermarks. Runs in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='7' width='20' height='14' rx='2' fill='%23E5482F'/%3E%3Crect x='9' y='12' width='20' height='14' rx='2' fill='%2317150F'/%3E%3C/svg%3E">
 <style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 16px; color: #1d1d1f; }
-  h1 { margin-bottom: 4px; }
-  p.lead { margin-top: 0; color: #555; }
-  label { display: block; font-weight: 600; margin: 20px 0 6px; }
-  fieldset { border: 0; padding: 0; margin: 0; }
-  fieldset label { display: inline; font-weight: 400; margin-right: 16px; }
-  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; }
-  button, a.dl { margin-top: 24px; padding: 10px 20px; font: inherit; font-weight: 600; border: 0; border-radius: 6px;
-                 background: #c4302b; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
-  button:disabled { background: #aaa; cursor: wait; }
-  #status { margin-top: 16px; }
-  .err { color: #c4302b; }
-  small { color: #666; }
+  :root {
+    --paper: #F5F2EC; --card: #FFFDF9; --ink: #17150F; --muted: #6B665C; --line: #E3DED3;
+    --accent: #E5482F; --accent-ink: #B9321C; --soft: #EFEAE1;
+    --serif: "Instrument Serif", Georgia, serif; --sans: Inter, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+
+  /* nav */
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 26px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
+  nav ul { display: flex; gap: 28px; list-style: none; margin: 0; padding: 0; font-size: 15px; color: var(--muted); }
+  nav ul a { text-decoration: none; }
+  nav ul a:hover { color: var(--ink); }
+
+  /* hero */
+  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding: 56px 0 96px; }
+  h1 { font: 400 clamp(52px, 7vw, 92px)/0.98 var(--serif); letter-spacing: -0.02em; margin: 0 0 28px; }
+  h1 em { color: var(--accent); }
+  .lede { font-size: 19px; color: var(--muted); max-width: 30em; margin: 0 0 36px; }
+  .cta { display: inline-flex; align-items: center; gap: 10px; background: var(--ink); color: var(--paper);
+         padding: 15px 26px; border-radius: 999px; font-weight: 500; text-decoration: none; transition: transform .2s; }
+  .cta:hover { transform: translateY(-2px); }
+  .note { margin-top: 18px; font-size: 14px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .art { width: 100%; height: auto; }
+  .lift { animation: lift 6s ease-in-out infinite; }
+  .lift.d2 { animation-delay: -1.5s; } .lift.d3 { animation-delay: -3s; } .lift.d4 { animation-delay: -4.5s; }
+  @keyframes lift { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  .fade { animation: fade 6s ease-in-out infinite; }
+  @keyframes fade { 0%,100% { opacity: .55; } 50% { opacity: .15; } }
+
+  /* tool */
+  .tool { background: var(--card); border: 1px solid var(--line); border-radius: 28px; padding: 48px;
+          box-shadow: 0 1px 0 rgba(23,21,15,.04), 0 30px 60px -30px rgba(23,21,15,.18); }
+  .tool-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 32px; }
+  h2 { font: 400 44px/1.05 var(--serif); letter-spacing: -0.01em; margin: 0; }
+  .eyebrow { font-size: 14px; color: var(--accent-ink); font-weight: 500; margin-bottom: 10px; }
+  .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center;
+          border: 1.5px dashed #CFC8BA; border-radius: 20px; padding: 44px 24px; cursor: pointer; background: var(--paper);
+          transition: border-color .2s, background .2s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #FBEDE8; }
+  .drop strong { font-weight: 600; }
+  .drop span { color: var(--muted); font-size: 14px; }
+  .drop.has { border-style: solid; border-color: var(--ink); background: var(--card); }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 40px; margin: 32px 0; }
+  .opt-label { font-size: 14px; font-weight: 500; margin-bottom: 10px; }
+  .seg { display: inline-flex; background: var(--soft); border-radius: 999px; padding: 4px; }
+  .seg input { position: absolute; opacity: 0; }
+  .seg label { padding: 8px 18px; border-radius: 999px; font-size: 14px; cursor: pointer; color: var(--muted); }
+  .seg input:checked + label { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(23,21,15,.12); }
+  .seg input:focus-visible + label { outline: 2px solid var(--accent); }
+  .switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+  .switch input { appearance: none; flex: none; width: 40px; height: 24px; border-radius: 999px; background: #D6D0C4;
+                  position: relative; cursor: pointer; transition: background .2s; margin: 0; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+                         background: #fff; transition: transform .2s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { transform: translateX(16px); }
+  .switch small { display: block; color: var(--muted); font-size: 13px; }
+  .text-in { width: 100%; font: inherit; font-size: 15px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .go { width: 100%; padding: 17px; border: 0; border-radius: 999px; font: 500 16px var(--sans); cursor: pointer;
+        background: var(--accent); color: #fff; transition: background .2s; }
+  .go:hover:not(:disabled) { background: var(--accent-ink); }
+  .go:disabled { background: #D6D0C4; color: #6B665C; cursor: default; }
+  .status { margin-top: 16px; font-size: 14px; color: var(--muted); text-align: center; min-height: 1.6em; }
+  .status.err { color: var(--accent-ink); }
+
+  .result { display: none; margin-top: 36px; padding-top: 36px; border-top: 1px solid var(--line); }
+  .result.show { display: block; }
+  .stats { display: flex; gap: 48px; flex-wrap: wrap; margin-bottom: 20px; }
+  .stat b { display: block; font: 400 48px/1 var(--serif); }
+  .stat span { font-size: 14px; color: var(--muted); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 28px; }
+  .chip { font-size: 13px; padding: 5px 12px; border-radius: 999px; background: var(--soft); text-decoration: line-through;
+          text-decoration-color: var(--accent); color: var(--muted); }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-bottom: 28px; }
+  .thumbs figure { margin: 0; }
+  .thumbs img { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  .thumbs figcaption { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .dl { display: inline-flex; gap: 10px; align-items: center; background: var(--ink); color: var(--paper); padding: 15px 26px;
+        border-radius: 999px; text-decoration: none; font-weight: 500; }
+
+  /* how */
+  .how { padding: 120px 0 40px; }
+  .how-head { max-width: 560px; margin-bottom: 56px; }
+  .how-head p { color: var(--muted); font-size: 18px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 28px; }
+  .step svg { width: 100%; height: auto; margin-bottom: 22px; border-radius: 14px; background: var(--paper); }
+  .step h3 { font: 400 26px/1.15 var(--serif); margin: 0 0 8px; }
+  .step p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .privacy { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; margin: 80px 0;
+             padding: 40px 44px; background: var(--ink); color: var(--paper); border-radius: 28px; }
+  .privacy h2 { color: var(--paper); font-size: 36px; }
+  .privacy p { margin: 8px 0 0; color: #B9B3A6; max-width: 42em; }
+
+  footer { border-top: 1px solid var(--line); padding: 28px 0 48px; display: flex; justify-content: space-between;
+           font-size: 14px; color: var(--muted); }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; padding: 24px 0 64px; gap: 36px; }
+    .tool { padding: 28px 22px; border-radius: 22px; }
+    .tool-head { display: block; }
+    .opts, .steps { grid-template-columns: 1fr; }
+    .privacy { grid-template-columns: 1fr; padding: 32px 26px; }
+    nav ul li:not(:last-child) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lift, .fade { animation: none; }
+    html { scroll-behavior: auto; }
+    .cta:hover { transform: none; }
+  }
 </style>
 </head>
 <body>
-<h1>SlideUnstack</h1>
-<p class="lead">Upload a PDF with 2 or 4 slides on each page. You'll get back one slide per page.
-Your file never leaves your computer; everything runs in this browser tab.</p>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="20" height="14" rx="2" fill="#E5482F"/><rect x="9" y="12" width="20" height="14" rx="2" fill="#17150F"/></svg>
+      SlideUnstack
+    </a>
+    <ul>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#privacy">Privacy</a></li>
+      <li><a href="https://github.com/Dszae/SlideUnstack">GitHub</a></li>
+    </ul>
+  </nav>
 
-<label for="file">PDF file</label>
-<input id="file" type="file" accept="application/pdf">
+  <header class="hero">
+    <div>
+      <h1>Four slides a page.<br><em>Now one.</em></h1>
+      <p class="lede">Drop in a lecture handout printed 2 or 4 to a page. SlideUnstack cuts every slide out at full size, in order, and takes the watermark off while it's at it.</p>
+      <a class="cta" href="#tool">Unstack a PDF
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8l5 5 5-5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      <p class="note">
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+        Free, no sign-up. Your file never leaves your browser.
+      </p>
+    </div>
 
-<label>Slides per page</label>
-<fieldset>
-  <label><input type="radio" name="layout" value="auto" checked> auto</label>
-  <label><input type="radio" name="layout" value="2"> 2</label>
-  <label><input type="radio" name="layout" value="4"> 4</label>
-</fieldset>
-<small>Leave on auto. Pick 2 or 4 if a slide gets cut in half.</small>
+    <!-- hero art: a 4-up handout with a watermark, its slides lifting out to the right -->
+    <svg class="art" viewBox="0 0 560 480" role="img" aria-label="A page with four small slides and a watermark, and the same slides pulled out as separate full-size pages">
+      <defs>
+        <filter id="sh" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#17150F" flood-opacity=".14"/></filter>
+        <symbol id="s-chart" viewBox="0 0 160 90"><rect width="160" height="90" fill="#fff"/><rect x="12" y="12" width="70" height="7" rx="3.5" fill="#17150F"/><rect x="16" y="56" width="14" height="24" rx="2" fill="#E5482F"/><rect x="36" y="44" width="14" height="36" rx="2" fill="#E5482F" opacity=".7"/><rect x="56" y="34" width="14" height="46" rx="2" fill="#17150F"/><rect x="92" y="34" width="54" height="5" rx="2.5" fill="#D6D0C4"/><rect x="92" y="46" width="44" height="5" rx="2.5" fill="#D6D0C4"/><rect x="92" y="58" width="50" height="5" rx="2.5" fill="#D6D0C4"/></symbol>
+        <symbol id="s-pie" viewBox="0 0 160 90"><rect width="160" height="90" fill="#17150F"/><rect x="12" y="12" width="60" height="7" rx="3.5" fill="#F5F2EC"/><circle cx="118" cy="52" r="24" fill="#F5F2EC" opacity=".15"/><path d="M118 52 L118 28 A24 24 0 0 1 140 61 Z" fill="#E5482F"/><rect x="12" y="34" width="70" height="5" rx="2.5" fill="#6B665C"/><rect x="12" y="46" width="56" height="5" rx="2.5" fill="#6B665C"/><rect x="12" y="58" width="64" height="5" rx="2.5" fill="#6B665C"/></symbol>
+        <symbol id="s-title" viewBox="0 0 160 90"><rect width="160" height="90" fill="#E5482F"/><circle cx="132" cy="18" r="40" fill="#F5F2EC" opacity=".18"/><rect x="14" y="44" width="92" height="10" rx="5" fill="#fff"/><rect x="14" y="60" width="56" height="5" rx="2.5" fill="#fff" opacity=".7"/></symbol>
+        <symbol id="s-diagram" viewBox="0 0 160 90"><rect width="160" height="90" fill="#EFEAE1"/><rect x="12" y="12" width="64" height="7" rx="3.5" fill="#17150F"/><rect x="16" y="38" width="34" height="24" rx="5" fill="#fff" stroke="#17150F" stroke-width="1.5"/><rect x="64" y="38" width="34" height="24" rx="5" fill="#fff" stroke="#17150F" stroke-width="1.5"/><rect x="112" y="38" width="34" height="24" rx="5" fill="#E5482F"/><path d="M50 50h14M98 50h14" stroke="#17150F" stroke-width="1.5"/></symbol>
+      </defs>
 
-<label>Reading order</label>
-<fieldset>
-  <label><input type="radio" name="order" value="row" checked> Left to right, then down</label>
-  <label><input type="radio" name="order" value="col"> Top to bottom, then right</label>
-</fieldset>
+      <!-- the handout page -->
+      <g filter="url(#sh)">
+        <rect x="24" y="40" width="250" height="354" rx="6" fill="#fff"/>
+      </g>
+      <g>
+        <use href="#s-title" x="42" y="74" width="100" height="56"/>
+        <use href="#s-chart" x="156" y="74" width="100" height="56"/>
+        <use href="#s-pie" x="42" y="176" width="100" height="56"/>
+        <use href="#s-diagram" x="156" y="176" width="100" height="56"/>
+        <rect x="42" y="74" width="100" height="56" fill="none" stroke="#17150F" stroke-opacity=".25"/>
+        <rect x="156" y="74" width="100" height="56" fill="none" stroke="#17150F" stroke-opacity=".25"/>
+        <rect x="42" y="176" width="100" height="56" fill="none" stroke="#17150F" stroke-opacity=".25"/>
+        <rect x="156" y="176" width="100" height="56" fill="none" stroke="#17150F" stroke-opacity=".25"/>
+        <g fill="#D6D0C4"><rect x="42" y="266" width="214" height="4" rx="2"/><rect x="42" y="280" width="190" height="4" rx="2"/><rect x="42" y="294" width="202" height="4" rx="2"/></g>
+        <text class="fade" x="62" y="352" transform="rotate(-24 150 300)" font-family="Inter, sans-serif" font-size="22" font-weight="600" fill="#E5482F" letter-spacing="2">WATERMARK</text>
+        <text x="42" y="378" font-family="Inter, sans-serif" font-size="9" fill="#9A9488">Downloaded from notes-site.com</text>
+      </g>
 
-<label for="wm">Watermark text to remove (one per line, optional)</label>
-<textarea id="wm" rows="3" placeholder="Downloaded from NotesHub&#10;Scanned with CamScanner"></textarea>
+      <!-- arrow -->
+      <path d="M290 214 C 320 214, 320 214, 344 214" stroke="#17150F" stroke-width="1.6" fill="none" stroke-dasharray="3 5" stroke-linecap="round"/>
+      <path d="M338 208 l7 6 -7 6" stroke="#17150F" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 
-<button id="go" disabled>Loading converter…</button>
-<div id="status"></div>
+      <!-- the slides, one per page -->
+      <g class="lift"><g filter="url(#sh)"><use href="#s-title" x="362" y="36" width="176" height="99"/></g></g>
+      <g class="lift d2"><g filter="url(#sh)"><use href="#s-chart" x="376" y="144" width="176" height="99"/></g></g>
+      <g class="lift d3"><g filter="url(#sh)"><use href="#s-pie" x="362" y="252" width="176" height="99"/></g></g>
+      <g class="lift d4"><g filter="url(#sh)"><use href="#s-diagram" x="376" y="360" width="176" height="99"/></g></g>
+    </svg>
+  </header>
+
+  <section class="tool" id="tool" aria-labelledby="tool-title">
+    <div class="tool-head">
+      <div>
+        <div class="eyebrow">Converter</div>
+        <h2 id="tool-title">Unstack your handout</h2>
+      </div>
+      <p class="hint" id="engine">Loading the converter…</p>
+    </div>
+
+    <label class="drop" id="drop">
+      <input id="file" type="file" accept="application/pdf">
+      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="4" width="18" height="24" rx="2.5" fill="none" stroke="#17150F" stroke-width="1.6"/><path d="M16 11v10M11.5 15.5 16 11l4.5 4.5" stroke="#E5482F" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <strong id="drop-title">Drop your PDF here</strong>
+      <span id="drop-sub">or click to choose a file</span>
+    </label>
+
+    <div class="opts">
+      <div>
+        <div class="opt-label" id="l-layout">Slides per page</div>
+        <div class="seg" role="radiogroup" aria-labelledby="l-layout">
+          <input type="radio" name="layout" id="la" value="auto" checked><label for="la">Auto</label>
+          <input type="radio" name="layout" id="l2" value="2"><label for="l2">2</label>
+          <input type="radio" name="layout" id="l4" value="4"><label for="l4">4</label>
+        </div>
+        <div class="hint">Pick 2 or 4 if a slide comes out cut in half.</div>
+      </div>
+      <div>
+        <div class="opt-label" id="l-order">Reading order</div>
+        <div class="seg" role="radiogroup" aria-labelledby="l-order">
+          <input type="radio" name="order" id="or" value="row" checked><label for="or">Across, then down</label>
+          <input type="radio" name="order" id="oc" value="col"><label for="oc">Down, then across</label>
+        </div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="auto" checked>
+        <span>Find and remove watermarks
+          <small>Text or logos that repeat on every page but aren't part of the slides.</small></span>
+      </label>
+      <div>
+        <label class="opt-label" for="wm" style="display:block">Also remove this text <span style="color:var(--muted);font-weight:400">(optional)</span></label>
+        <input class="text-in" id="wm" type="text" placeholder="e.g. Scanned with CamScanner">
+        <div class="hint">For a watermark the automatic check missed. Separate several with commas.</div>
+      </div>
+    </div>
+
+    <button class="go" id="go" disabled>Loading converter…</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+
+    <div class="result" id="result">
+      <div class="stats">
+        <div class="stat"><b id="r-pages">0</b><span>pages in</span></div>
+        <div class="stat"><b id="r-slides">0</b><span>slides out</span></div>
+        <div class="stat"><b id="r-removed">0</b><span>watermark marks removed</span></div>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="thumbs" id="thumbs"></div>
+      <a class="dl" id="dl" href="#">Download PDF
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v9M4 7.5 8 11.5 12 7.5M3 14h10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+    </div>
+  </section>
+
+  <section class="how" id="how" aria-labelledby="how-title">
+    <div class="how-head">
+      <div class="eyebrow">How it works</div>
+      <h2 id="how-title">No guessing at margins.</h2>
+      <p>Handouts from PowerPoint, Keynote and most course sites put slides on a page with blank space between them. That's what it looks for.</p>
+    </div>
+    <div class="steps">
+      <article class="step">
+        <svg viewBox="0 0 240 140" aria-hidden="true">
+          <rect x="70" y="14" width="100" height="112" rx="4" fill="#fff"/>
+          <rect x="80" y="24" width="38" height="24" fill="#17150F"/><rect x="122" y="24" width="38" height="24" fill="#E5482F"/>
+          <rect x="80" y="70" width="38" height="24" fill="#D6D0C4"/><rect x="122" y="70" width="38" height="24" fill="#17150F"/>
+          <path d="M70 59h100M120 14v112" stroke="#E5482F" stroke-width="1.4" stroke-dasharray="3 3"/>
+        </svg>
+        <h3>Finds the gaps</h3>
+        <p>Each page is scanned for the empty rows and columns between slides. That gives the exact box around every slide, whatever the margins.</p>
+      </article>
+      <article class="step">
+        <svg viewBox="0 0 240 140" aria-hidden="true">
+          <g fill="#fff"><rect x="28" y="20" width="54" height="76" rx="3"/><rect x="93" y="20" width="54" height="76" rx="3"/><rect x="158" y="20" width="54" height="76" rx="3"/></g>
+          <g fill="#D6D0C4"><rect x="34" y="28" width="42" height="26"/><rect x="99" y="28" width="42" height="26"/><rect x="164" y="28" width="42" height="26"/></g>
+          <g fill="#E5482F"><rect x="34" y="84" width="34" height="4" rx="2"/><rect x="99" y="84" width="34" height="4" rx="2"/><rect x="164" y="84" width="34" height="4" rx="2"/></g>
+          <path d="M51 112h138" stroke="#E5482F" stroke-width="1.4"/><circle cx="51" cy="112" r="3" fill="#E5482F"/><circle cx="120" cy="112" r="3" fill="#E5482F"/><circle cx="189" cy="112" r="3" fill="#E5482F"/>
+        </svg>
+        <h3>Spots the watermark</h3>
+        <p>Text or a logo that appears on nearly every page, once per page, is a watermark. A footer that appears on every slide is kept.</p>
+      </article>
+      <article class="step">
+        <svg viewBox="0 0 240 140" aria-hidden="true">
+          <rect x="40" y="26" width="160" height="90" rx="4" fill="#17150F"/>
+          <rect x="54" y="40" width="70" height="8" rx="4" fill="#F5F2EC"/>
+          <path d="M150 96 L150 58 A38 38 0 0 1 184 78 Z" fill="#E5482F" transform="translate(-8 4)"/>
+          <rect x="54" y="62" width="60" height="5" rx="2.5" fill="#6B665C"/><rect x="54" y="74" width="48" height="5" rx="2.5" fill="#6B665C"/>
+        </svg>
+        <h3>Keeps it sharp</h3>
+        <p>Slides are cut from the original PDF, not screenshotted. Text stays selectable and searchable, and every page comes out at full width.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="privacy" id="privacy" aria-labelledby="privacy-title">
+    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="28" fill="#E5482F"/><rect x="18" y="26" width="20" height="15" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M22.5 26v-4a5.5 5.5 0 0 1 11 0v4" fill="none" stroke="#fff" stroke-width="2"/></svg>
+    <div>
+      <h2 id="privacy-title">Your notes stay on your computer.</h2>
+      <p>There's no server here. The converter loads into this tab and works on the file where it is. Nothing is uploaded, stored, or seen by anyone. Close the tab and it's gone.</p>
+    </div>
+  </section>
+
+  <footer>
+    <span>SlideUnstack</span>
+    <a href="https://github.com/Dszae/SlideUnstack">Source on GitHub</a>
+  </footer>
+</div>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.3/full/pyodide.js"></script>
 <script>
-const go = document.getElementById("go"), status = document.getElementById("status");
-const say = (html, err) => { status.innerHTML = html; status.className = err ? "err" : ""; };
+const $ = id => document.getElementById(id);
+const go = $("go"), status = $("status"), fileIn = $("file"), drop = $("drop");
+const say = (msg, err) => { status.textContent = msg; status.className = "status" + (err ? " err" : ""); };
+let pdfFile = null, lastUrl = null;
 
-// Load Python + PyMuPDF once, then the same slideunstack.py the command-line tool uses.
+function pick(f) {
+  if (!f) return;
+  if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") return say("That isn't a PDF.", true);
+  pdfFile = f;
+  drop.classList.add("has");
+  $("drop-title").textContent = f.name;
+  $("drop-sub").textContent = (f.size < 1048576 ? Math.ceil(f.size / 1024) + " KB" : (f.size / 1048576).toFixed(1) + " MB") + " · click to change";
+  say("");
+}
+fileIn.onchange = () => pick(fileIn.files[0]);
+["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => pick(ev.dataTransfer.files[0]));
+
+// Python + PyMuPDF load once in the background, then the same slideunstack.py the command line uses.
 const ready = (async () => {
   const py = await loadPyodide();
   await py.loadPackage("pymupdf");
   py.FS.writeFile("slideunstack.py", await (await fetch("slideunstack.py")).text());
-  py.runPython("import sys; sys.path.insert(0, '.'); from slideunstack import convert");
-  go.disabled = false; go.textContent = "Convert";
+  py.runPython(`
+import sys; sys.path.insert(0, '.')
+import pymupdf
+from slideunstack import convert
+def thumbs(path, n=12):
+    d = pymupdf.open(path)
+    return [p.get_pixmap(dpi=24).tobytes("png") for p in d.pages(0, min(n, len(d)))]
+`);
+  go.disabled = false; go.textContent = "Unstack PDF";
+  $("engine").textContent = "Ready. Runs in this tab.";
   return py;
-})().catch(e => say("Couldn't load the converter: " + e, true));
+})().catch(e => { $("engine").textContent = ""; say("The converter didn't load. Check your connection and reload. (" + e.message + ")", true); });
 
 go.onclick = async () => {
-  const file = document.getElementById("file").files[0];
-  if (!file) return say("Choose a PDF first.", true);
+  if (!pdfFile) return say("Choose a PDF first.", true);
   const py = await ready;
-  go.disabled = true; go.textContent = "Converting…"; say("");
+  go.disabled = true; go.textContent = "Unstacking…"; say("Working through the pages…");
+  await new Promise(r => setTimeout(r, 30));  // let the button repaint before Python blocks the tab
   try {
-    py.FS.writeFile("in.pdf", new Uint8Array(await file.arrayBuffer()));
+    py.FS.writeFile("in.pdf", new Uint8Array(await pdfFile.arrayBuffer()));
     py.globals.set("layout", document.querySelector("[name=layout]:checked").value);
     py.globals.set("order", document.querySelector("[name=order]:checked").value);
-    py.globals.set("wm", document.getElementById("wm").value);
-    const [pages, slides, removed] = py.runPython(
-      "list(convert('in.pdf', 'out.pdf', layout, order, [w.strip() for w in wm.splitlines() if w.strip()]))").toJs();
-    const url = URL.createObjectURL(new Blob([py.FS.readFile("out.pdf")], { type: "application/pdf" }));
-    const name = file.name.replace(/\.pdf$/i, "") + "_unstacked.pdf";
-    let msg = `${pages} pages became ${slides} slides. Removed ${removed} watermark hits.`;
-    if (document.getElementById("wm").value.trim() && !removed)
-      msg += "<br>No watermark text was found. Check the spelling, or the watermark may be an image.";
-    say(`${msg}<br><a class="dl" href="${url}" download="${name}">Download PDF</a>`);
+    py.globals.set("manual", $("wm").value);
+    py.globals.set("auto", $("auto").checked);
+    const res = py.runPython(
+      "r = convert('in.pdf', 'out.pdf', layout, order, [w.strip() for w in manual.split(',') if w.strip()], auto); list(r[:3]) + [list(r[3])]"
+    ).toJs();
+    const [pages, slides, removed, names] = res;
+    $("r-pages").textContent = pages; $("r-slides").textContent = slides; $("r-removed").textContent = removed;
+    $("chips").replaceChildren(...names.map(n => Object.assign(document.createElement("span"),
+      { className: "chip", textContent: n === "(image)" ? "logo image" : n.replace(/#/g, "…") })));
+    const pngs = py.runPython("thumbs('out.pdf')").toJs();
+    $("thumbs").replaceChildren(...pngs.map((b, i) => {
+      const fig = document.createElement("figure");
+      const img = Object.assign(document.createElement("img"),
+        { src: URL.createObjectURL(new Blob([b], { type: "image/png" })), alt: "Slide " + (i + 1) });
+      fig.append(img, Object.assign(document.createElement("figcaption"), { textContent: "Slide " + (i + 1) }));
+      return fig;
+    }));
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(new Blob([py.FS.readFile("out.pdf")], { type: "application/pdf" }));
+    $("dl").href = lastUrl;
+    $("dl").download = pdfFile.name.replace(/\.pdf$/i, "") + "_unstacked.pdf";
+    $("result").classList.add("show");
+    let msg = slides > 12 ? `Showing the first 12 of ${slides} slides.` : "";
+    if ($("wm").value.trim() && !removed)
+      msg += " The text you typed wasn't found. Check the spelling, or it may be an image.";
+    say(msg.trim());
+    $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   } catch (e) {
     say("Couldn't convert this PDF: " + String(e).split("\n").filter(Boolean).pop(), true);
   } finally {
-    go.disabled = false; go.textContent = "Convert";
+    go.disabled = false; go.textContent = "Unstack PDF";
   }
 };
 </script>
