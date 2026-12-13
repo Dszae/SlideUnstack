@@ -24,9 +24,14 @@ python -m http.server 8000
 
 ## How watermarks are found
 
-A watermark is something that shows up on most pages, but fewer times per page than there are slides. A "Downloaded from NotesHub" line appears once per page. A course footer like "CS101 Computer Networks" that sits on every slide appears 4 times on a 4-up page, so it's kept. The same rule covers small repeated images, so a site logo goes and a logo printed on each slide stays. Numbers are ignored when comparing, so "Page 3 - NotesHub" and "Page 4 - NotesHub" count as the same mark.
+Something that shows up on most pages counts as a watermark if either:
 
-Text is removed letter by letter, so a diagonal stamp lying across a slide comes off without touching the slide text under it. Where a watermark letter sits right on top of a slide letter, the watermark letter is left alone.
+- it appears fewer times per page than there are slides. A "Downloaded from NotesHub" line appears once per page. A course footer like "CS101 Computer Networks" that sits on every slide appears 4 times on a 4-up page, so it's kept.
+- it looks stamped on: text that's tilted or see-through, or a faded, grey logo lying over the slide text. That catches a lecturer's name written diagonally across every slide with a faint college logo behind it, even though it's on every slide. Upright text, coloured logos and title banners stay.
+
+Images are compared by content, so a logo still counts as one mark when the PDF stores a separate copy per page. Numbers are ignored when comparing text, so "Page 3 - NotesHub" and "Page 4 - NotesHub" count as the same mark.
+
+Text is removed letter by letter, using MuPDF's content filter on the exact letters found, so a stamp lying across bullet points comes off without touching the bullets.
 
 ## Command line
 
@@ -59,6 +64,9 @@ PDF watermark annotations are always removed.
 - With the automatic check off, a diagonal stamp across the slides can make auto layout cut wrongly. Give `--layout` in that case.
 - Hidden parts of neighbouring slides are still inside the file, just outside the visible page. They don't show when viewing or printing.
 - 3-per-page handouts (slides with note lines next to them) aren't handled; auto mode may treat the note lines as content.
+- In auto mode a landscape page is taken as one slide. For landscape sheets with 2 slides side by side, choose `--layout 2`.
+- Slides without a border on a white background are found by their content, so a slide that's mostly empty can come out cropped tighter than the original slide.
+- Rotated text that is part of a slide (a chart's axis label, say) would only be removed if it matched the watermark's text, but it's worth a quick look through the output.
 
 ## Test
 
@@ -67,3 +75,5 @@ python test_slideunstack.py
 ```
 
 Builds fake 2-up and 4-up handouts with four kinds of watermark (a gutter line, a page-numbered footer, a diagonal stamp across the slides, a logo image) plus a footer and logo on every slide. Checks that 8 slides come out in order, every watermark is gone, and the per-slide footer and logo are still there.
+
+It also builds slides stamped the way some lecturers do it: a name and college written at an angle several times on every slide, one of them vertical, plus a faded logo over the bullets, next to a real banner and college logo. Run as single slides and as a 4-up handout, the stamp and faded logo must go and the title, bullets, banner and logo must stay.

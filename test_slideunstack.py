@@ -87,3 +87,68 @@ with tempfile.TemporaryDirectory() as d:
     reds = sum(1 for i in range(0, len(px), 3) if px[i] > 200 and px[i + 1] < 120)
     assert reds == 0, f"{reds} watermark-logo pixels left"
     print("ok  no watermark-logo pixels in output")
+
+
+# --- a lecturer's watermark on every slide (tilted name text + faded logo), like IOE lecture notes ---
+STAMP = "Dr. Rama Bastola, Thapathali Campus, IOE, TU"
+
+
+def rgba_png(color, alpha, size=60):
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, size, size), True)
+    pix.set_rect(pix.irect, (*color, alpha))
+    return pix.tobytes("png")
+
+
+def make_stamped_slides(n=6, faded=True):
+    doc = fitz.open()
+    faded_logo = rgba_png((120, 120, 120), 50)   # see-through grey logo
+    pale_logo = png((215, 215, 215))             # pre-faded pale grey logo
+    corner_logo, banner = png((230, 90, 30)), png((10, 60, 140))
+    for i in range(1, n + 1):
+        p = doc.new_page(width=960, height=540)
+        p.insert_image(fitz.Rect(0, 0, 960, 70), stream=banner)                # template banner: keep
+        p.insert_text((40, 50), f"Topic {i}: pixel, resolution", fontsize=30, color=(1, 1, 1))
+        p.insert_image(fitz.Rect(880, 10, 940, 70), stream=corner_logo)        # college logo: keep
+        for k, line in enumerate(["Pixel: smallest addressable point", "Resolution: width x height",
+                                  "Frame buffer: memory for every pixel", "Aspect ratio: 16 : 9"]):
+            p.insert_text((60, 150 + 60 * k), line, fontsize=24)
+        logo = faded_logo if faded else pale_logo
+        p.insert_image(fitz.Rect(330, 140, 530, 340), stream=logo)              # watermark logo over text
+        for x, y in ((60, 120), (520, 260), (200, 480)):
+            p.insert_text((x, y), STAMP, fontsize=22, color=(0.6, 0.6, 0.6),
+                          morph=(fitz.Point(x, y), fitz.Matrix(-25)))
+        p.insert_text((470, 100), STAMP, fontsize=20, color=(0.6, 0.6, 0.6), rotate=-90)
+    return doc
+
+
+def check_stamped(per_page, faded):
+    with tempfile.TemporaryDirectory() as d:
+        slides = make_stamped_slides(faded=faded)
+        if per_page == 1:
+            slides.save(Path(d, "in.pdf"))
+        else:
+            hand = fitz.open()
+            cells = [fitz.Rect(40, 80, 287, 219), fitz.Rect(308, 80, 555, 219),
+                     fitz.Rect(40, 400, 287, 539), fitz.Rect(308, 400, 555, 539)]
+            for start in range(0, len(slides), 4):
+                pg = hand.new_page(width=595, height=842)
+                for k, c in enumerate(cells):
+                    if start + k < len(slides):
+                        pg.show_pdf_page(c, slides, start + k)
+            hand.save(Path(d, "in.pdf")); hand.close()
+        pages, n, removed, names = convert(str(Path(d, "in.pdf")), str(Path(d, "out.pdf")))
+        out = fitz.open(Path(d, "out.pdf"))
+        assert n == 6, n
+        for i, p in enumerate(out, 1):
+            t = p.get_text()
+            assert "Bastola" not in t and "Thapathali" not in t, (per_page, i, t)
+            assert f"Topic {i}" in t and "Frame buffer" in t and "Aspect ratio" in t, (per_page, i, t)
+            # deleted images become 1x1 blanks; neighbouring slides' images sit outside the page
+            real = [im for im in p.get_image_info() if im["width"] > 2 and fitz.Rect(im["bbox"]).intersects(p.rect)]
+            assert len(real) == 2, (per_page, i, "banner + corner logo expected", len(real))
+        out.close()
+        print(f"ok  stamped slides {per_page}-up faded={faded}: {pages} pages -> {n} slides, removed {removed}: {names}")
+
+
+check_stamped(1, faded=True)
+check_stamped(4, faded=False)
