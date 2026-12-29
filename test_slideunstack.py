@@ -173,3 +173,14 @@ with tempfile.TemporaryDirectory() as d:
     assert run_cli(src, "-o", src) == 2
     assert src.read_bytes() == before, "the original was overwritten"
     print("ok  the input file is never overwritten")
+
+with tempfile.TemporaryDirectory() as d:
+    image, text, locked = Path(d, "a.png"), Path(d, "b.pdf"), Path(d, "c.pdf")
+    image.write_bytes(png((0, 0, 0)))
+    text.write_text("not a pdf")
+    doc = fitz.open(); doc.new_page()
+    doc.save(locked, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="test", owner_pw="test"); doc.close()
+    for path, words in ((Path(d, "none.pdf"), "none.pdf"), (image, "not a PDF"), (text, ""), (locked, "password")):
+        message = run_cli(path)
+        assert str(message).startswith("error: ") and words in message, (path.name, message)
+    print("ok  unreadable input gives a short error")

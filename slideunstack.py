@@ -473,6 +473,10 @@ def order(rects, by):
 def convert(src_path, out_path, layout="auto", by="row", remove_text=(), auto=True):
     """Returns (pages, slides, watermark instances removed, names of the watermarks found)."""
     src = fitz.open(src_path)
+    if not src.is_pdf:
+        raise ValueError(f"{src_path} is not a PDF")
+    if src.needs_pass:
+        raise ValueError(f"{src_path} is password-protected; save a copy without the password first")
     before = [find_slides(page, layout) for page in src]  # with watermarks still on
     keys = detect_watermarks(src, layout, before) if auto else set()
     removed = remove_watermarks(src, keys, remove_text)
@@ -510,8 +514,11 @@ def main():
     out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_unstacked.pdf"))
     if Path(out).resolve() == Path(a.input).resolve():
         ap.error("the output is the input file; choose another name to keep the original")
-    pages, slides, removed, names = convert(a.input, out, a.layout, a.order, a.remove_text,
-                                            not a.keep_watermarks)
+    try:
+        pages, slides, removed, names = convert(a.input, out, a.layout, a.order, a.remove_text,
+                                                not a.keep_watermarks)
+    except (ValueError, RuntimeError) as e:  # PyMuPDF's own errors are RuntimeErrors
+        sys.exit(f"error: {e}")
     print(f"{pages} pages -> {slides} slides, {removed} watermark marks removed -> {out}")
     for n in names:
         print(f"  removed: {n}")
