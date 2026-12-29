@@ -332,10 +332,7 @@ def drop_glyphs(page, origins):
             own.add(i); i += 1
         rest = iter(j for j in range(len(trace)) if j not in own)
         where = {}  # (stream, glyph) -> trace index
-        for g in range(len(streams[0])):
-            pass
-        page_idx = sorted(own)
-        for g, j in enumerate(page_idx):
+        for g, j in enumerate(sorted(own)):
             where[(0, g)] = j
         for s_no, pts in enumerate(streams[1:], 1):
             idx = [next(rest) for _ in pts]
