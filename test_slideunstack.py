@@ -189,3 +189,9 @@ with tempfile.TemporaryDirectory() as d:
     doc = fitz.open(); doc.new_page(width=595, height=842); doc.save(Path(d, "blank.pdf")); doc.close()
     assert "no slides found" in str(run_cli(Path(d, "blank.pdf")))
     print("ok  a blank PDF is explained")
+
+with tempfile.TemporaryDirectory() as d:
+    make_handout(Path(d, "in.pdf"), 4)
+    _, _, removed, names = convert(str(Path(d, "in.pdf")), str(Path(d, "out.pdf")), "4", remove_text=["", " "], auto=False)
+    assert (removed, names) == (0, []), (removed, names)
+    print("ok  empty text to remove is ignored")

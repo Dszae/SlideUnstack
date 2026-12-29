@@ -472,6 +472,7 @@ def order(rects, by):
 
 def convert(src_path, out_path, layout="auto", by="row", remove_text=(), auto=True):
     """Returns (pages, slides, watermark instances removed, names of the watermarks found)."""
+    remove_text = [t for t in remove_text if t.strip()]
     src = fitz.open(src_path)
     if not src.is_pdf:
         raise ValueError(f"{src_path} is not a PDF")
