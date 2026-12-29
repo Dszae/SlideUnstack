@@ -184,3 +184,8 @@ with tempfile.TemporaryDirectory() as d:
         message = run_cli(path)
         assert str(message).startswith("error: ") and words in message, (path.name, message)
     print("ok  unreadable input gives a short error")
+
+with tempfile.TemporaryDirectory() as d:
+    doc = fitz.open(); doc.new_page(width=595, height=842); doc.save(Path(d, "blank.pdf")); doc.close()
+    assert "no slides found" in str(run_cli(Path(d, "blank.pdf")))
+    print("ok  a blank PDF is explained")

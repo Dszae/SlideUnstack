@@ -492,6 +492,8 @@ def convert(src_path, out_path, layout="auto", by="row", remove_text=(), auto=Tr
             zoom = OUT_WIDTH / clip.width
             new = out.new_page(width=OUT_WIDTH, height=clip.height * zoom)
             new.show_pdf_page(new.rect, src, page.number, clip=clip)
+    if not len(out):
+        raise ValueError("no slides found; every page looks blank")
     out.save(out_path, garbage=3, deflate=True)
     result = len(src), len(out), removed, names + list(remove_text)
     src.close(); out.close()
