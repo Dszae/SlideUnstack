@@ -1,11 +1,13 @@
 """Builds fake 2-up and 4-up handouts with watermarks, converts them, checks the result.
 Run: python test_slideunstack.py"""
 import tempfile
+import sys
 from pathlib import Path
+from unittest import mock
 
 import pymupdf as fitz
 
-from slideunstack import convert
+from slideunstack import convert, main
 
 WM = "Downloaded from NotesHub"
 FOOTER = "CS101 Computer Networks"  # on every slide: real content, must survive
@@ -152,3 +154,44 @@ def check_stamped(per_page, faded):
 
 check_stamped(1, faded=True)
 check_stamped(4, faded=False)
+
+
+# --- command line ---
+def run_cli(*args):
+    """The exit code or message main() stops with, None when it finishes."""
+    with mock.patch.object(sys, "argv", ["slideunstack.py", *map(str, args)]):
+        try:
+            main()
+        except SystemExit as stop:
+            return stop.code
+
+
+with tempfile.TemporaryDirectory() as d:
+    src = Path(d, "in.pdf")
+    make_handout(src, 4)
+    before = src.read_bytes()
+    assert run_cli(src, "-o", src) == 2
+    assert src.read_bytes() == before, "the original was overwritten"
+    print("ok  the input file is never overwritten")
+
+with tempfile.TemporaryDirectory() as d:
+    image, text, locked = Path(d, "a.png"), Path(d, "b.pdf"), Path(d, "c.pdf")
+    image.write_bytes(png((0, 0, 0)))
+    text.write_text("not a pdf")
+    doc = fitz.open(); doc.new_page()
+    doc.save(locked, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="test", owner_pw="test"); doc.close()
+    for path, words in ((Path(d, "none.pdf"), "none.pdf"), (image, "not a PDF"), (text, ""), (locked, "password")):
+        message = run_cli(path)
+        assert str(message).startswith("error: ") and words in message, (path.name, message)
+    print("ok  unreadable input gives a short error")
+
+with tempfile.TemporaryDirectory() as d:
+    doc = fitz.open(); doc.new_page(width=595, height=842); doc.save(Path(d, "blank.pdf")); doc.close()
+    assert "no slides found" in str(run_cli(Path(d, "blank.pdf")))
+    print("ok  a blank PDF is explained")
+
+with tempfile.TemporaryDirectory() as d:
+    make_handout(Path(d, "in.pdf"), 4)
+    _, _, removed, names = convert(str(Path(d, "in.pdf")), str(Path(d, "out.pdf")), "4", remove_text=["", " "], auto=False)
+    assert (removed, names) == (0, []), (removed, names)
+    print("ok  empty text to remove is ignored")

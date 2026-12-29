@@ -332,10 +332,7 @@ def drop_glyphs(page, origins):
             own.add(i); i += 1
         rest = iter(j for j in range(len(trace)) if j not in own)
         where = {}  # (stream, glyph) -> trace index
-        for g in range(len(streams[0])):
-            pass
-        page_idx = sorted(own)
-        for g, j in enumerate(page_idx):
+        for g, j in enumerate(sorted(own)):
             where[(0, g)] = j
         for s_no, pts in enumerate(streams[1:], 1):
             idx = [next(rest) for _ in pts]
@@ -475,7 +472,12 @@ def order(rects, by):
 
 def convert(src_path, out_path, layout="auto", by="row", remove_text=(), auto=True):
     """Returns (pages, slides, watermark instances removed, names of the watermarks found)."""
+    remove_text = [t for t in remove_text if t.strip()]
     src = fitz.open(src_path)
+    if not src.is_pdf:
+        raise ValueError(f"{src_path} is not a PDF")
+    if src.needs_pass:
+        raise ValueError(f"{src_path} is password-protected; save a copy without the password first")
     before = [find_slides(page, layout) for page in src]  # with watermarks still on
     keys = detect_watermarks(src, layout, before) if auto else set()
     removed = remove_watermarks(src, keys, remove_text)
@@ -491,6 +493,8 @@ def convert(src_path, out_path, layout="auto", by="row", remove_text=(), auto=Tr
             zoom = OUT_WIDTH / clip.width
             new = out.new_page(width=OUT_WIDTH, height=clip.height * zoom)
             new.show_pdf_page(new.rect, src, page.number, clip=clip)
+    if not len(out):
+        raise ValueError("no slides found; every page looks blank")
     out.save(out_path, garbage=3, deflate=True)
     result = len(src), len(out), removed, names + list(remove_text)
     src.close(); out.close()
@@ -511,8 +515,13 @@ def main():
                     help="don't auto-detect watermarks (only remove -r texts)")
     a = ap.parse_args()
     out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_unstacked.pdf"))
-    pages, slides, removed, names = convert(a.input, out, a.layout, a.order, a.remove_text,
-                                            not a.keep_watermarks)
+    if Path(out).resolve() == Path(a.input).resolve():
+        ap.error("the output is the input file; choose another name to keep the original")
+    try:
+        pages, slides, removed, names = convert(a.input, out, a.layout, a.order, a.remove_text,
+                                                not a.keep_watermarks)
+    except (ValueError, RuntimeError) as e:  # PyMuPDF's own errors are RuntimeErrors
+        sys.exit(f"error: {e}")
     print(f"{pages} pages -> {slides} slides, {removed} watermark marks removed -> {out}")
     for n in names:
         print(f"  removed: {n}")
