@@ -1,11 +1,13 @@
 """Builds fake 2-up and 4-up handouts with watermarks, converts them, checks the result.
 Run: python test_slideunstack.py"""
 import tempfile
+import sys
 from pathlib import Path
+from unittest import mock
 
 import pymupdf as fitz
 
-from slideunstack import convert
+from slideunstack import convert, main
 
 WM = "Downloaded from NotesHub"
 FOOTER = "CS101 Computer Networks"  # on every slide: real content, must survive
@@ -152,3 +154,22 @@ def check_stamped(per_page, faded):
 
 check_stamped(1, faded=True)
 check_stamped(4, faded=False)
+
+
+# --- command line ---
+def run_cli(*args):
+    """The exit code or message main() stops with, None when it finishes."""
+    with mock.patch.object(sys, "argv", ["slideunstack.py", *map(str, args)]):
+        try:
+            main()
+        except SystemExit as stop:
+            return stop.code
+
+
+with tempfile.TemporaryDirectory() as d:
+    src = Path(d, "in.pdf")
+    make_handout(src, 4)
+    before = src.read_bytes()
+    assert run_cli(src, "-o", src) == 2
+    assert src.read_bytes() == before, "the original was overwritten"
+    print("ok  the input file is never overwritten")

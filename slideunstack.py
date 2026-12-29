@@ -508,6 +508,8 @@ def main():
                     help="don't auto-detect watermarks (only remove -r texts)")
     a = ap.parse_args()
     out = a.output or str(Path(a.input).with_name(Path(a.input).stem + "_unstacked.pdf"))
+    if Path(out).resolve() == Path(a.input).resolve():
+        ap.error("the output is the input file; choose another name to keep the original")
     pages, slides, removed, names = convert(a.input, out, a.layout, a.order, a.remove_text,
                                             not a.keep_watermarks)
     print(f"{pages} pages -> {slides} slides, {removed} watermark marks removed -> {out}")
